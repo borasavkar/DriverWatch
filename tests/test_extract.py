@@ -202,6 +202,42 @@ class CompareRuleTests(unittest.TestCase):
         self.assertEqual(it.state, "nocompare")
 
 
+WOBKEY = """Downloads
+Crush 80 Reboot Pro
+Firmware Update:
+Download: Crush 80 Reboot Pro Firmware ({pro})
+VIA JSON Config:
+Download: Crush 80 Reboot Pro JSON Config
+Crush 80 Reboot Lite
+Firmware Update:
+Download: Crush 80 Reboot Lite Firmware ({lite})
+VIA JSON Config:
+Download: Crush 80 Reboot Lite JSON Config
+"""
+
+
+class ParenVersionTests(unittest.TestCase):
+    LINKS = [
+        ("Download: Crush 80 Reboot Pro Firmware (240604)", "https://x.example/Crush_80_RGB_firmware.zip"),
+        ("Download: Crush 80 Reboot Lite Firmware (240617)", "https://x.example/Crush_80_NO_RGB_firmware.zip"),
+    ]
+
+    def test_wobkey_versions_titles_and_links(self):
+        c = extract_candidates(WOBKEY.format(pro="240604", lite="240617"), self.LINKS)
+        by_v = {x.version: x for x in c}
+        self.assertEqual(title_for(by_v["240604"]), "Crush 80 Reboot Pro")
+        self.assertEqual(by_v["240604"].link, self.LINKS[0][1])
+        self.assertEqual(by_v["240617"].link, self.LINKS[1][1])
+
+    def test_pro_is_not_mixed_with_lite(self):
+        c = extract_candidates(WOBKEY.format(pro="240604", lite="240617"))
+        pro = [x for x in c if x.version == "240604"][0]
+        picked, _ = pick_tracked(extract_candidates(WOBKEY.format(pro="240604", lite="241001")), anchor_from(pro))
+        self.assertEqual(picked.version, "240604")
+        picked, _ = pick_tracked(extract_candidates(WOBKEY.format(pro="241120", lite="241001")), anchor_from(pro))
+        self.assertEqual(picked.version, "241120")
+
+
 class ExtractTests(unittest.TestCase):
     def test_amd_finds_chipset_first_and_skips_file_size(self):
         c = extract_candidates(AMD.format(chip="8.09.28.1124", chipdate="2026-10-21"))

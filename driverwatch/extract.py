@@ -88,6 +88,12 @@ _VER_LABELED = re.compile(
     r"(?![vV]?\d{1,4}(?:\.\d)+\b)([A-Za-z0-9][A-Za-z0-9_.\-]{1,29})(?![\w])",
     re.IGNORECASE,
 )
+# Parantez içindeki sürüm: "Crush 80 Reboot Pro Firmware (240604)", "Driver (v1.2.3)"
+_VER_PAREN = re.compile(
+    r"(?:firmware|driver|bios|software|utility|updater|update|version|tool|package)\b[^()\n]{0,40}?"
+    r"\(\s*([vV]?[0-9][0-9A-Za-z._\-]{2,20})\s*\)",
+    re.IGNORECASE,
+)
 _LABEL_STOP = {"history", "notes", "number", "numarası", "bilgisi", "info", "date", "tarihi", "details", "seçin", "select"}
 
 _KEYWORDS = re.compile(
@@ -210,6 +216,7 @@ def title_for(c: "Candidate", page_title: str = "") -> str:
             or _SIZE_LINE.match(low)
             or find_dates(line)
             or low.endswith(" -")
+            or low.endswith(":")  # "Firmware Update:" gibi ara başlık
             or _URL.match(low)
             or re.fullmatch(r"[0-9a-f]{32,}|[\d@\-_.]+", low)
         ):
@@ -273,6 +280,15 @@ def extract_candidates(
             ):
                 continue
             found.append((m.start(1), m.start(1) + len(v), v, True))
+        for m in _VER_PAREN.finditer(line):
+            v = m.group(1)
+            if (
+                re.fullmatch(r"(19|20)\d\d", v)  # yalnızca yıl
+                or _UNIT_AFTER.match(line, m.end(1))
+                or any(m.start(1) < y and m.end(1) > x for x, y, *_r in found)
+            ):
+                continue
+            found.append((m.start(1), m.end(1), v, True))
         date_spans = [(a, b) for a, b, _ in find_dates(line)]
         url_spans = [(m.start(), m.end()) for m in _URL.finditer(line)]
         for a, b, v, labeled in found:
@@ -406,6 +422,11 @@ def find_link_for(version: str, links: list[tuple[str, str]]) -> str:
     if len(core.replace(".", "")) < 4:
         return ""  # "3.1" gibi kısa sayılar her adreste geçebilir
     variants = {core, core.replace(".", "_")} | ({core.replace(".", "")} if len(core.replace(".", "")) >= 5 else set())
+    # bağlantı yazısında sürüm geçiyorsa o bağlantı ("Download: … Firmware (240604)" → zip dosyası)
+    token = re.compile(r"(?<![\w.])" + re.escape(core) + r"(?![\w.])", re.IGNORECASE)
+    for text, href in links:
+        if href.startswith(("http://", "https://")) and token.search(text or ""):
+            return href
     for _text, href in links:
         # yalnızca dosya adında ara (ürün sayfasının adresindeki sayılar sayılmasın)
         name = href.lower().split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
