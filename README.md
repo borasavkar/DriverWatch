@@ -10,7 +10,8 @@ The interface is in English by default; Turkish can be selected from the **Langu
 
 ## Features
 
-- **Links stay until you delete them.** The list is saved in `%APPDATA%\DriverWatch\items.json`.
+- **Links stay until you delete them.** The list is saved in `%APPDATA%\DriverWatch\items.json`. An item leaves the list only when you delete it: if the saved file holds an item the open window does not know about, it is kept, not overwritten.
+- **Backups.** A copy of the list is kept in `%APPDATA%\DriverWatch\backups` whenever items are added or removed and once a day (last 30), plus a separate copy right before any removal (last 50). **Backups…** lists them and restores one; the current list is backed up first.
 - **You choose the right version.** When a page lists several versions (e.g. chipset and RAID drivers on an AMD page), all of them are shown with their context: `AMD Chipset Drivers › Revision Number › 8.09.28.1124 · 2026-10-21`. The chosen one is tracked by its position on the page, so it is found again when the number changes. Beta versions are listed below stable ones and are not mixed with them.
 - **Clear status.** Every item is a card with the installed version on the left, the latest version on the site and its release date on the right, and a coloured badge:
   - 🔴 **NEW VERSION AVAILABLE**
@@ -60,7 +61,8 @@ Tests: `.venv\Scripts\python -m unittest discover -s tests -t .`
 
 BIOS, sürücü ve firmware indirme sayfalarını takip eden küçük bir Windows uygulaması. Üreticinin sayfasının linkini eklersiniz, program sayfadaki sürüm numaralarını bulur, siz takip edileni seçersiniz. Her kontrolde aynı yerdeki en yeni sürümü bulur ve bilgisayarınızda yüklü olanla karşılaştırır. Arayüz varsayılan olarak İngilizcedir; **Language / Dil** menüsünden Türkçe seçilebilir.
 
-- **Linkler siz silene kadar kalır** (`%APPDATA%\DriverWatch\items.json`).
+- **Linkler siz silene kadar kalır** (`%APPDATA%\DriverWatch\items.json`). Kayıtlı dosyada açık pencerenin bilmediği bir kalem varsa silinmez, korunur.
+- **Yedekler:** Kalem eklendiğinde ya da silindiğinde ve günde bir kez listenin kopyası `%APPDATA%\DriverWatch\backups` klasörüne alınır (son 30); her silmeden hemen önce ayrıca bir kopya tutulur (son 50). **Yedekler…** düğmesiyle biri geri yüklenebilir; mevcut liste önce yedeklenir.
 - **Takip edilecek sürümü siz seçersiniz;** sayfadaki bütün sürümler bağlamıyla listelenir, beta sürümler kararlıların altında durur.
 - **Kontrol sırasında canlı sıralama:** yeni sürüm bulunanlar en üstte durur, ardından o an kontrol edilen ve sıradakiler gelir; kontrol edilip güncel çıkanlar kısa bir animasyonla en alta kayar.
 - **Renkli durum etiketleri:** YENİ SÜRÜM VAR, GÜNCEL, SİTE ENGELLİYOR / KONTROL EDİLEMEDİ / KARŞILAŞTIRILAMADI, YÜKLÜ SÜRÜM GİRİLMEDİ. BIOS, Sürücü, Firmware, Yazılım ve Diğer türlerinin her birinin kendi rengi vardır; listenin üstündeki sekmeler tek bir türü, kayıt sayısını ve kaçında güncelleme olduğunu gösterir.

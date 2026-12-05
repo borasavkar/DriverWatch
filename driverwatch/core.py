@@ -102,11 +102,24 @@ def is_iso_date(s: str) -> bool:
     return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s or ""))
 
 
+KEEP_BACKUPS = 30  # ordinary backups (list changed, or once a day)
+KEEP_REMOVAL_BACKUPS = 50  # backups taken right before items were removed; kept separately and longer
+
+
+def _items_from(raw: dict) -> list[Item]:
+    known = set(Item.__dataclass_fields__)
+    return [Item(**{k: v for k, v in d.items() if k in known}) for d in raw.get("items", [])]
+
+
 class Store:
     def __init__(self, path: Path | None = None):
         self.path = path or (data_dir() / "items.json")
+        self.backup_dir = self.path.parent / "backups"
         self.items: list[Item] = []
         self.settings: dict = {"check_on_start": True, "identity_fallback": True}
+        # ids the user deleted in this session; only these may disappear from the file on save
+        self.deleted_ids: set[str] = set()
+        self.recovered: list[str] = []  # names of items put back because the file had them and we did not
         self.load()
 
     def load(self):
@@ -115,19 +128,110 @@ class Store:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            # bozuk dosyayı kaybetmeyelim
+            # do not lose a broken file
             self.path.replace(self.path.with_suffix(".bozuk.json"))
             return
-        known = set(Item.__dataclass_fields__)
-        self.items = [Item(**{k: v for k, v in d.items() if k in known}) for d in raw.get("items", [])]
+        self.items = _items_from(raw)
         self.settings.update(raw.get("settings", {}))
 
+    # -- saving with protection and backups
+
+    def _read_disk(self) -> dict | None:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
     def save(self):
+        disk = self._read_disk()
+        if disk is not None:
+            # 1) Never drop an item silently: if the file holds an item that this list does not have and
+            #    the user did not delete it here (e.g. it was added in another window), keep it.
+            mine = {i.id for i in self.items}
+            for it in _items_from(disk):
+                if it.id not in mine and it.id not in self.deleted_ids:
+                    self.items.append(it)
+                    self.recovered.append(it.name or it.url)
+            # 2) Back up the file as it is before changing it
+            self._backup(disk)
         data = {"version": 1, "settings": self.settings, "items": [asdict(i) for i in self.items]}
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(tmp, self.path)
+
+    def _backup(self, disk: dict):
+        old_ids = {d.get("id") for d in disk.get("items", [])}
+        new_ids = {i.id for i in self.items}
+        removed = bool(old_ids - new_ids)
+        changed = old_ids != new_ids
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        if removed:
+            name = f"items-{stamp}-before-removal.json"
+        elif changed or not self._has_backup_since(hours=24):
+            name = f"items-{stamp}.json"
+        else:
+            return
+        target = self.backup_dir / name
+        if not target.exists():
+            target.write_text(json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._prune()
+
+    def _has_backup_since(self, hours: int) -> bool:
+        limit = datetime.now().timestamp() - hours * 3600
+        return any(p.stat().st_mtime >= limit for p in self.backup_dir.glob("items-*.json"))
+
+    def _prune(self):
+        removal = sorted(self.backup_dir.glob("items-*-before-removal.json"))
+        normal = sorted(p for p in self.backup_dir.glob("items-*.json") if not p.name.endswith("-before-removal.json"))
+        for group, keep in ((normal, KEEP_BACKUPS), (removal, KEEP_REMOVAL_BACKUPS)):
+            for p in group[:-keep] if len(group) > keep else []:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+
+    def backups(self) -> list[dict]:
+        """Newest first: {path, time, count, names, removal}."""
+        out = []
+        for p in sorted(self.backup_dir.glob("items-*.json"), reverse=True):
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            items = raw.get("items", [])
+            out.append({
+                "path": p,
+                "time": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"),
+                "count": len(items),
+                "names": [d.get("name") or d.get("url", "") for d in items],
+                "removal": p.name.endswith("-before-removal.json"),
+            })
+        return out
+
+    def restore(self, backup_path: Path) -> int:
+        """Replace the list with a backup. The current list is backed up first."""
+        raw = json.loads(Path(backup_path).read_text(encoding="utf-8"))
+        current = self._read_disk()
+        if current is not None:
+            self.backup_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            (self.backup_dir / f"items-{stamp}-before-removal.json").write_text(
+                json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.items = _items_from(raw)
+        # everything not in the backup counts as deleted by the user, so save does not merge it back
+        self.deleted_ids |= {d.get("id") for d in (current or {}).get("items", [])} - {i.id for i in self.items}
+        data = {"version": 1, "settings": self.settings, "items": [asdict(i) for i in self.items]}
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._prune()
+        return len(self.items)
+
+    def remove(self, item: Item):
+        """Delete an item on the user's request."""
+        self.deleted_ids.add(item.id)
+        if item in self.items:
+            self.items.remove(item)
 
     def get(self, item_id: str) -> Item | None:
         return next((i for i in self.items if i.id == item_id), None)

@@ -49,6 +49,31 @@ TR: dict[str, str] = {
         "masaüstü Chrome olarak tanıtır. Site kurallarına aykırı olabilir; istemezseniz kapatın.",
     "Language": "Dil",
     "All": "Tümü",
+    "Backups…": "Yedekler…",
+    "Backups": "Yedekler",
+    "Earlier copies of your list; restore one if items went missing":
+        "Listenizin önceki kopyaları; kalemler kaybolursa birini geri yükleyin",
+    "Items kept": "Kalemler korundu",
+    "The saved list had item(s) that this window did not know about, so they were kept instead of being removed:\n\n{names}":
+        "Kayıtlı listede bu pencerenin bilmediği kalem(ler) vardı; silinmek yerine korundu:\n\n{names}",
+    "Wait until the check finishes.": "Kontrol bitene kadar bekleyin.",
+    "Restored": "Geri yüklendi",
+    "{n} item(s) restored. The list you had before was also backed up.":
+        "{n} kalem geri yüklendi. Önceki listeniz de yedeklendi.",
+    "A copy of your list is saved whenever items are added or removed, and once a day. Copies marked “before removal” "
+    "were taken right before items left the list. Restoring replaces the current list; the current list is backed up first.":
+        "Listenizin bir kopyası, kalem eklendiğinde ya da silindiğinde ve günde bir kez saklanır. “Silmeden önce” "
+        "işaretli kopyalar, kalemler listeden çıkmadan hemen önce alınmıştır. Geri yükleme mevcut listenin yerine "
+        "geçer; mevcut liste önce yedeklenir.",
+    "{t} · {n} item(s)": "{t} · {n} kalem",
+    "before removal": "silmeden önce",
+    "No backups yet. One is made the next time the list is saved.":
+        "Henüz yedek yok. Liste bir sonraki kaydedilişinde yedek alınır.",
+    "Restore selected": "Seçileni geri yükle",
+    "Close": "Kapat",
+    "Restore this backup?": "Bu yedek geri yüklensin mi?",
+    "The list will be replaced with the {n} item(s) from {t}. Your current list is backed up first.":
+        "Liste, {t} tarihli yedekteki {n} kalemle değiştirilecek. Mevcut listeniz önce yedeklenir.",
     " · {u} new": " · {u} yeni",
     "No items of this kind.": "Bu türde kayıt yok.",
     "Data: {path} · Version {v}": "Kayıtlar: {path} · Sürüm {v}",

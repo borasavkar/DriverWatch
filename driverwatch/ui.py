@@ -815,6 +815,10 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.progress, 1)
         bar.addWidget(self.cb_ident)
         bar.addWidget(self.cb_start)
+        b_bak = QPushButton(_("Backups…"))
+        b_bak.setToolTip(_("Earlier copies of your list; restore one if items went missing"))
+        b_bak.clicked.connect(self.open_backups)
+        bar.addWidget(b_bak)
         bar.addWidget(b_imp)
         v.addLayout(bar)
 
@@ -918,7 +922,7 @@ class MainWindow(QMainWindow):
     def _set_tab(self, key: str):
         self.tab = key
         self.store.settings["tab"] = key
-        self.store.save()
+        self._save()
         self.render()
 
     def _render_summary(self):
@@ -953,7 +957,7 @@ class MainWindow(QMainWindow):
             self.lang_box.blockSignals(False)
             return
         self.store.settings["lang"] = code
-        self.store.save()
+        self._save()
         set_lang(code)
         # rebuild the window in the new language (no new check)
         new = MainWindow(self.store, autostart=False)
@@ -965,11 +969,11 @@ class MainWindow(QMainWindow):
 
     def _toggle_ident(self, on: bool):
         self.store.settings["identity_fallback"] = on
-        self.store.save()
+        self._save()
 
     def _toggle_start(self, on: bool):
         self.store.settings["check_on_start"] = on
-        self.store.save()
+        self._save()
 
     def add(self):
         url = self.url.text().strip()
@@ -989,7 +993,7 @@ class MainWindow(QMainWindow):
             item = dlg.apply_to(Item(url=url))
             new = [item] + dlg.extra_items()
             self.store.items.extend(new)
-            self.store.save()
+            self._save()
             self.url.clear()
             self.render()
             if any(i.installed_device for i in new):
@@ -1002,7 +1006,7 @@ class MainWindow(QMainWindow):
         dlg = ItemDialog(self, item.url, item)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             dlg.apply_to(item)
-            self.store.save()
+            self._save()
             self.render()
 
     def delete(self, item_id: str):
@@ -1014,8 +1018,8 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
         )
         if r == QMessageBox.StandardButton.Yes:
-            self.store.items.remove(item)
-            self.store.save()
+            self.store.remove(item)
+            self._save()
             self.render()
 
     def mark_installed(self, item_id: str):
@@ -1024,7 +1028,7 @@ class MainWindow(QMainWindow):
             sv, sd = item.site_pair()
             item.installed, item.installed_date = (sv or sd), sd
             item.recompute_state()
-            self.store.save()
+            self._save()
             self.render()
 
     def import_legacy(self):
@@ -1071,7 +1075,7 @@ class MainWindow(QMainWindow):
             self.current_id = None
         self._done += 1
         self.progress.setText(_("Checking… {d} / {t}", d=self._done, t=self._total))
-        self.store.save()
+        self._save()
         self.render()
 
     def _on_all_done(self):
@@ -1084,15 +1088,95 @@ class MainWindow(QMainWindow):
             _("Done · {time}", time=f"{datetime.now():%H:%M}")
             + (_(" · {n} update(s) available", n=n_up) if n_up else _(" · no new versions"))
         )
-        self.store.save()
+        self._save()
         self.render()
         if n_up:
             QApplication.alert(self)
+
+    # -- saving and backups
+    def _save(self):
+        self.store.save()
+        if self.store.recovered:
+            names = self.store.recovered[:]
+            self.store.recovered.clear()
+            QMessageBox.information(
+                self, _("Items kept"),
+                _("The saved list had item(s) that this window did not know about, so they were kept instead of being removed:\n\n{names}",
+                  names="\n".join("• " + n for n in names)),
+            )
+            self.render()
+
+    def open_backups(self):
+        if self.busy:
+            QMessageBox.information(self, _("Backups"), _("Wait until the check finishes."))
+            return
+        dlg = BackupDialog(self, self.store)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen:
+            n = self.store.restore(dlg.chosen)
+            self.render()
+            QMessageBox.information(self, _("Restored"), _("{n} item(s) restored. The list you had before was also backed up.", n=n))
 
     def closeEvent(self, e):
         if self.worker and self.worker.isRunning():
             self.worker.wait(3000)
         super().closeEvent(e)
+
+
+class BackupDialog(QDialog):
+    """Lists the backups of the item list; one can be restored."""
+
+    def __init__(self, parent, store: Store):
+        super().__init__(parent)
+        self.store, self.chosen = store, None
+        self.setWindowTitle(_("Backups"))
+        self.resize(760, 520)
+        lay = QVBoxLayout(self)
+        info = QLabel(_(
+            "A copy of your list is saved whenever items are added or removed, and once a day. "
+            "Copies marked “before removal” were taken right before items left the list. "
+            "Restoring replaces the current list; the current list is backed up first."
+        ))
+        info.setWordWrap(True)
+        info.setStyleSheet(f"color:{C['muted']};")
+        lay.addWidget(info)
+        self.list = QListWidget()
+        self.list.setWordWrap(True)
+        self.backups = store.backups()
+        for b in self.backups:
+            head = _("{t} · {n} item(s)", t=fmt_date(b["time"]), n=b["count"])
+            if b["removal"]:
+                head += "   ·   " + _("before removal")
+            names = ", ".join(b["names"][:8]) + (" …" if len(b["names"]) > 8 else "")
+            self.list.addItem(QListWidgetItem(f"{head}\n{names}"))
+        if not self.backups:
+            self.list.addItem(QListWidgetItem(_("No backups yet. One is made the next time the list is saved.")))
+            self.list.setEnabled(False)
+        lay.addWidget(self.list, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Ok).setText(_("Restore selected"))
+        bb.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
+        bb.button(QDialogButtonBox.StandardButton.Ok).setEnabled(bool(self.backups))
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(_("Close"))
+        bb.accepted.connect(self._restore)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        folder = QLabel(f"<span style='color:{C['muted']}'>{store.backup_dir}</span>")
+        folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(folder)
+
+    def _restore(self):
+        r = self.list.currentRow()
+        if not (0 <= r < len(self.backups)):
+            return
+        b = self.backups[r]
+        ok = QMessageBox.question(
+            self, _("Restore this backup?"),
+            _("The list will be replaced with the {n} item(s) from {t}. Your current list is backed up first.",
+              n=b["count"], t=fmt_date(b["time"])),
+        )
+        if ok == QMessageBox.StandardButton.Yes:
+            self.chosen = b["path"]
+            self.accept()
 
 
 _windows: list[MainWindow] = []  # keeps rebuilt windows alive
